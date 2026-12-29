@@ -1,20 +1,19 @@
 import { NextResponse } from "next/server";
 import { fetchAllRepos } from "@/lib/github";
-import { requireGithubUsername } from "@/lib/session";
+import { getMemberRepos, requireGithubUsername } from "@/lib/session";
 
 export async function GET() {
   const denied = await requireGithubUsername();
   if (denied) return denied;
 
   try {
-    const repos = await fetchAllRepos();
+    const memberRepos = await getMemberRepos();
+    const repos = (await fetchAllRepos()).filter((r) => memberRepos === null || memberRepos.includes(r.name));
     return NextResponse.json({ repos, count: repos.length });
   } catch (error: unknown) {
-    const message =
-      error instanceof Error ? error.message : "Unknown error occurred";
-    console.error("Failed to fetch repos:", message);
+    console.error("Failed to fetch repos:", error);
     return NextResponse.json(
-      { error: "Failed to fetch repositories", detail: message },
+      { error: "Failed to fetch repositories" },
       { status: 500 }
     );
   }

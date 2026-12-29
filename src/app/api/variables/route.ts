@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { listRepoVariables } from "@/lib/github";
+import { isRepoName } from "@/lib/schemas";
 import { requireMemberRepoAccess } from "@/lib/session";
 
 /**
@@ -10,9 +11,9 @@ export async function GET(request: NextRequest) {
   try {
     const repo = request.nextUrl.searchParams.get("repo");
 
-    if (!repo || typeof repo !== "string") {
+    if (!isRepoName(repo)) {
       return NextResponse.json(
-        { error: "repo query parameter is required" },
+        { error: "A valid repo query parameter is required" },
         { status: 400 }
       );
     }

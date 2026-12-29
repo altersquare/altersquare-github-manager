@@ -1,50 +1,20 @@
 import { NextResponse } from "next/server";
-import { fetchTeam } from "@/lib/github";
-import { readCache, writeCache } from "@/lib/cache";
-import { requireGithubUsername, getMemberRepos } from "@/lib/session";
+import { getCache } from "@/lib/cache";
+import { requireGithubUsername, filterTeamForSession } from "@/lib/session";
 
 export async function GET() {
   const denied = await requireGithubUsername();
   if (denied) return denied;
 
   try {
-    // Serve from cache if available
-    const cached = await readCache();
-    let team;
-    let repoNames: string[];
-    let cachedAt: string;
-
-    if (cached) {
-      team = cached.team;
-      repoNames = cached.repos.map((r) => r.name);
-      cachedAt = cached.cachedAt;
-    } else {
-      // No cache — fetch live and save
-      const fetched = await fetchTeam();
-      const cacheData = await writeCache(fetched.team, fetched.repos);
-      team = fetched.team;
-      repoNames = fetched.repos.map((r) => r.name);
-      cachedAt = cacheData.cachedAt;
-    }
-
-    // Filter for members: only show collaborators on shared repos
-    const memberRepos = await getMemberRepos();
-    if (memberRepos !== null) {
-      const allowed = new Set(memberRepos);
-      repoNames = repoNames.filter((name) => allowed.has(name));
-      team = team
-        .map((member) => ({
-          ...member,
-          repos: member.repos.filter((r) => allowed.has(r)),
-        }))
-        .filter((member) => member.repos.length > 0);
-    }
+    const { team, repos, cachedAt } = await getCache();
+    const visible = await filterTeamForSession(team, repos.map((r) => r.name));
 
     return NextResponse.json({
-      team,
-      totalMembers: team.length,
-      totalRepos: repoNames.length,
-      repos: repoNames,
+      team: visible.team,
+      totalMembers: visible.team.length,
+      totalRepos: visible.repos.length,
+      repos: visible.repos,
       cachedAt,
     });
   } catch (error: unknown) {
@@ -59,7 +29,7 @@ export async function GET() {
       }
       if (status === 401) {
         return NextResponse.json(
-          { error: "Invalid or expired GitHub token. Check your GITHUB_TOKEN in .env" },
+          { error: "GitHub rejected the server's credentials. Ask an admin to check the token." },
           { status: 401, headers }
         );
       }

@@ -1,33 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { deleteEnvironment } from "@/lib/github";
-import { requireAdmin } from "@/lib/session";
+import { parseBody, environmentSchema } from "@/lib/schemas";
+import { guardPost, requireAdmin } from "@/lib/session";
 
 /**
  * Delete an environment from a repository.
  * Body: { repo: string, name: string }
  */
 export async function POST(request: NextRequest) {
+  const blocked = await guardPost(request);
+  if (blocked) return blocked;
+
   const denied = await requireAdmin();
   if (denied) return denied;
 
   try {
-    const { repo, name } = (await request.json()) as {
-      repo: string;
-      name: string;
-    };
-
-    if (!repo || typeof repo !== "string") {
-      return NextResponse.json(
-        { error: "repo is required" },
-        { status: 400 }
-      );
-    }
-    if (!name || typeof name !== "string") {
-      return NextResponse.json(
-        { error: "Environment name is required" },
-        { status: 400 }
-      );
-    }
+    const { data, invalid } = await parseBody(request, environmentSchema);
+    if (invalid) return invalid;
+    const { repo, name } = data;
 
     await deleteEnvironment(repo, name);
 

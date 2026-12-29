@@ -1,24 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
 import { removeCollaborator } from "@/lib/github";
 import { readCache, writeCache } from "@/lib/cache";
-import { requireAdmin } from "@/lib/session";
+import { parseBody, userSchema } from "@/lib/schemas";
+import { guardPost, requireAdmin } from "@/lib/session";
 
 const OWNER = process.env.GITHUB_USERNAME || "altersquare";
 
 export async function POST(request: NextRequest) {
+  const blocked = await guardPost(request);
+  if (blocked) return blocked;
+
   const denied = await requireAdmin();
   if (denied) return denied;
 
   try {
-    const body = await request.json();
-    const { username } = body;
-
-    if (!username || typeof username !== "string") {
-      return NextResponse.json(
-        { error: "username is required" },
-        { status: 400 }
-      );
-    }
+    const { data, invalid } = await parseBody(request, userSchema);
+    if (invalid) return invalid;
+    const { username } = data;
 
     // Read cache to find which repos this user is on
     const cached = await readCache();

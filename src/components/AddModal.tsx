@@ -5,6 +5,7 @@ import { Button, CheckSquare, Modal, SearchInput, inputClass } from "@/component
 import { UserPlusIcon } from "@/components/icons";
 import { RepoCheckRow, RepoProgress, RepoProgressList } from "@/components/RepoProgressList";
 import { plural } from "@/lib/format";
+import { postJson } from "@/lib/api";
 
 export interface AddResult {
   username: string;
@@ -91,13 +92,7 @@ export function AddModal({ allRepos, members, fixedRepo, onClose, onDone }: AddM
       const repo = repos[i];
       setProgress((prev) => prev!.map((p, idx) => (idx === i ? { ...p, status: "working" } : p)));
       try {
-        const res = await fetch("/api/team/add", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username, repo }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || "Failed");
+        const data = await postJson("/api/team/add", { username, repo }, "Failed");
         const status = data.invitationCreated ? "invited" : "done";
         (data.invitationCreated ? result.invited : result.added).push(repo);
         setProgress((prev) => prev!.map((p, idx) => (idx === i ? { ...p, status } : p)));

@@ -50,10 +50,6 @@ export default function Home() {
       const res = await fetch("/api/team");
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        if (res.status === 401) {
-          setGlobalError("The server's GitHub token is invalid or expired. Ask an admin to update GITHUB_TOKEN and restart.");
-          return;
-        }
         if (res.status === 429) {
           const retryAfter = res.headers.get("retry-after");
           setGlobalError(

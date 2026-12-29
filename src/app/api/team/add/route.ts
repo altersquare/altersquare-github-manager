@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { addCollaborator } from "@/lib/github";
-import { requireAdmin } from "@/lib/session";
+import { parseBody, repoUserSchema } from "@/lib/schemas";
+import { guardPost, requireAdmin } from "@/lib/session";
 
 const OWNER = process.env.GITHUB_USERNAME || "altersquare";
 
@@ -9,27 +10,16 @@ const OWNER = process.env.GITHUB_USERNAME || "altersquare";
  * Body: { username: string, repo: string }
  */
 export async function POST(request: NextRequest) {
+  const blocked = await guardPost(request);
+  if (blocked) return blocked;
+
   const denied = await requireAdmin();
   if (denied) return denied;
 
   try {
-    const { username, repo } = (await request.json()) as {
-      username: string;
-      repo: string;
-    };
-
-    if (!username || typeof username !== "string") {
-      return NextResponse.json(
-        { error: "username is required" },
-        { status: 400 }
-      );
-    }
-    if (!repo || typeof repo !== "string") {
-      return NextResponse.json(
-        { error: "repo is required" },
-        { status: 400 }
-      );
-    }
+    const { data, invalid } = await parseBody(request, repoUserSchema);
+    if (invalid) return invalid;
+    const { username, repo } = data;
 
     const result = await addCollaborator(OWNER, repo, username);
 

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { listDeployKeys } from "@/lib/github";
+import { isRepoName } from "@/lib/schemas";
 import { requireMemberRepoAccess } from "@/lib/session";
 
 /**
@@ -9,8 +10,8 @@ import { requireMemberRepoAccess } from "@/lib/session";
 export async function GET(request: NextRequest) {
   try {
     const repo = request.nextUrl.searchParams.get("repo");
-    if (!repo) {
-      return NextResponse.json({ error: "repo query parameter is required" }, { status: 400 });
+    if (!isRepoName(repo)) {
+      return NextResponse.json({ error: "A valid repo query parameter is required" }, { status: 400 });
     }
 
     const denied = await requireMemberRepoAccess(repo);

@@ -5,6 +5,7 @@ import { Button, CheckSquare, Modal, SearchInput } from "@/components/ui";
 import { WarningIcon } from "@/components/icons";
 import { RepoCheckRow, RepoProgress, RepoProgressList } from "@/components/RepoProgressList";
 import { plural } from "@/lib/format";
+import { postJson } from "@/lib/api";
 
 export interface RemoveResult {
   username: string;
@@ -64,15 +65,7 @@ export function RemoveModal({ username, repos, onClose, onDone }: RemoveModalPro
       const repo = targets[i];
       setProgress((prev) => prev!.map((p, idx) => (idx === i ? { ...p, status: "working" } : p)));
       try {
-        const res = await fetch("/api/team/remove-one", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username, repo }),
-        });
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          throw new Error(err.error || "Failed");
-        }
+        await postJson("/api/team/remove-one", { username, repo }, "Failed");
         result.removed.push(repo);
         setProgress((prev) => prev!.map((p, idx) => (idx === i ? { ...p, status: "done" } : p)));
       } catch (err) {

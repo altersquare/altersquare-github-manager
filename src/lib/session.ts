@@ -1,7 +1,10 @@
 import { auth } from "@/lib/auth";
-import { NextResponse } from "next/server";
-import { readCache, writeCache } from "@/lib/cache";
-import { fetchTeam } from "@/lib/github";
+import { NextResponse, type NextRequest } from "next/server";
+import type { Session } from "next-auth";
+import { getFreshCache } from "@/lib/cache";
+import { CSRF_COOKIE, CSRF_HEADER } from "@/lib/csrf";
+import type { Collaborator } from "@/lib/github";
+import { hitRateLimit, type RateLimitTier } from "@/lib/rate-limit";
 
 /**
  * Get the current session (server-side).
@@ -9,6 +12,61 @@ import { fetchTeam } from "@/lib/github";
  */
 export async function getSession() {
   return await auth();
+}
+
+type Authenticated = { session: Session; denied?: undefined } | { session?: undefined; denied: NextResponse };
+
+/** 429 response if the user is over the limit, or null if the request may go on. */
+function checkRateLimit(tier: RateLimitTier, { user }: Session): NextResponse | null {
+  const retryAfter = hitRateLimit(tier, user.email || user.githubUsername || user.name || "unknown");
+  if (retryAfter === null) return null;
+  return NextResponse.json(
+    { error: `Too many requests. Try again in ${retryAfter} seconds.` },
+    { status: 429, headers: { "Retry-After": String(retryAfter) } }
+  );
+}
+
+/** Require a signed-in user who is within the overall request limit. */
+async function authenticate(): Promise<Authenticated> {
+  const session = await auth();
+
+  if (!session?.user) {
+    return {
+      denied: NextResponse.json(
+        { error: "You're signed out. Reload the page to sign in again." },
+        { status: 401 }
+      ),
+    };
+  }
+
+  const denied = checkRateLimit("all", session);
+  return denied ? { denied } : { session };
+}
+
+/**
+ * First check in every POST route: signed in, not cross-site, within limits.
+ * Follow it with requireAdmin(), requireGithubUsername() or requireMemberRepoAccess().
+ *
+ * The X-CSRF-Token header must match the __csrf cookie. Other sites can't read
+ * the cookie or send the header, so they can't make changes as the user.
+ */
+export async function guardPost(
+  request: NextRequest,
+  tier: RateLimitTier = "write"
+): Promise<NextResponse | null> {
+  const { session, denied } = await authenticate();
+  if (denied) return denied;
+
+  const token = request.cookies.get(CSRF_COOKIE)?.value;
+  const site = request.headers.get("sec-fetch-site");
+  if (!token || request.headers.get(CSRF_HEADER) !== token || (site && site !== "same-origin")) {
+    return NextResponse.json(
+      { error: "Security check failed. Reload the page and try again." },
+      { status: 403 }
+    );
+  }
+
+  return checkRateLimit(tier, session);
 }
 
 /**
@@ -20,14 +78,8 @@ export async function getSession() {
  *   if (denied) return denied;
  */
 export async function requireAdmin(): Promise<NextResponse | null> {
-  const session = await auth();
-
-  if (!session?.user) {
-    return NextResponse.json(
-      { error: "Authentication required" },
-      { status: 401 }
-    );
-  }
+  const { session, denied } = await authenticate();
+  if (denied) return denied;
 
   if (session.user.role !== "admin") {
     return NextResponse.json(
@@ -48,14 +100,8 @@ export async function requireAdmin(): Promise<NextResponse | null> {
  *   if (denied) return denied;
  */
 export async function requireGithubUsername(): Promise<NextResponse | null> {
-  const session = await auth();
-
-  if (!session?.user) {
-    return NextResponse.json(
-      { error: "Authentication required" },
-      { status: 401 }
-    );
-  }
+  const { session, denied } = await authenticate();
+  if (denied) return denied;
 
   if (session.user.role === "admin") {
     return null;
@@ -75,17 +121,6 @@ export async function requireGithubUsername(): Promise<NextResponse | null> {
 }
 
 /**
- * Ensure the cache is populated. Reads from disk; if missing, fetches from GitHub and writes.
- */
-async function ensureCache() {
-  const cached = await readCache();
-  if (cached) return cached;
-
-  const { team, repos } = await fetchTeam();
-  return await writeCache(team, repos);
-}
-
-/**
  * Guard that checks whether a member is a collaborator on a specific repo.
  * Admins are always allowed. Members without a githubUsername get a 403.
  * Members whose githubUsername is not a collaborator on the repo get a 403.
@@ -97,14 +132,8 @@ async function ensureCache() {
 export async function requireMemberRepoAccess(
   repo: string
 ): Promise<NextResponse | null> {
-  const session = await auth();
-
-  if (!session?.user) {
-    return NextResponse.json(
-      { error: "Authentication required" },
-      { status: 401 }
-    );
-  }
+  const { session, denied } = await authenticate();
+  if (denied) return denied;
 
   if (session.user.role === "admin") {
     return null;
@@ -120,7 +149,7 @@ export async function requireMemberRepoAccess(
     );
   }
 
-  const cached = await ensureCache();
+  const cached = await getFreshCache();
   const ghUser = session.user.githubUsername.toLowerCase();
   const collaborator = cached.team.find(
     (c) => c.username.toLowerCase() === ghUser
@@ -157,11 +186,35 @@ export async function getMemberRepos(): Promise<string[] | null> {
     return [];
   }
 
-  const cached = await ensureCache();
+  const cached = await getFreshCache();
   const ghUser = session.user.githubUsername.toLowerCase();
   const collaborator = cached.team.find(
     (c) => c.username.toLowerCase() === ghUser
   );
 
   return collaborator ? collaborator.repos : [];
+}
+
+/**
+ * Limit team data to what the current session may see.
+ * Admins get everything. Members only get repos they collaborate on, and the
+ * people who share those repos. Use this for every response containing team data.
+ */
+export async function filterTeamForSession(
+  team: Collaborator[],
+  repoNames: string[]
+): Promise<{ team: Collaborator[]; repos: string[] }> {
+  const memberRepos = await getMemberRepos();
+  if (memberRepos === null) return { team, repos: repoNames };
+
+  const allowed = new Set(memberRepos);
+  return {
+    team: team
+      .map((member) => ({
+        ...member,
+        repos: member.repos.filter((r) => allowed.has(r)),
+      }))
+      .filter((member) => member.repos.length > 0),
+    repos: repoNames.filter((name) => allowed.has(name)),
+  };
 }

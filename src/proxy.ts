@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
+import { CSRF_COOKIE } from "@/lib/csrf";
 
 export default auth((req) => {
   if (!req.auth) {
@@ -26,7 +27,18 @@ export default auth((req) => {
     return NextResponse.redirect(new URL("/", req.url));
   }
 
-  return NextResponse.next();
+  // Token that the browser echoes back in a header on POSTs (see guardPost)
+  const response = NextResponse.next();
+  if (!req.cookies.has(CSRF_COOKIE)) {
+    const siteUrl = process.env.AUTH_URL ?? process.env.NEXTAUTH_URL ?? req.url;
+    response.cookies.set(CSRF_COOKIE, crypto.randomUUID(), {
+      path: "/",
+      sameSite: "strict",
+      secure: siteUrl.startsWith("https:"),
+      httpOnly: false, // the page has to read it
+    });
+  }
+  return response;
 });
 
 export const config = {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revokeInvitation } from "@/lib/github";
-import { requireAdmin } from "@/lib/session";
+import { parseBody, revokeInvitationSchema } from "@/lib/schemas";
+import { guardPost, requireAdmin } from "@/lib/session";
 
 const OWNER = process.env.GITHUB_USERNAME || "altersquare";
 
@@ -9,27 +10,16 @@ const OWNER = process.env.GITHUB_USERNAME || "altersquare";
  * Body: { repo: string, invitationId: number }
  */
 export async function POST(request: NextRequest) {
+  const blocked = await guardPost(request);
+  if (blocked) return blocked;
+
   const denied = await requireAdmin();
   if (denied) return denied;
 
   try {
-    const { repo, invitationId } = (await request.json()) as {
-      repo: string;
-      invitationId: number;
-    };
-
-    if (!repo || typeof repo !== "string") {
-      return NextResponse.json(
-        { error: "repo is required" },
-        { status: 400 }
-      );
-    }
-    if (!invitationId || typeof invitationId !== "number") {
-      return NextResponse.json(
-        { error: "invitationId is required and must be a number" },
-        { status: 400 }
-      );
-    }
+    const { data, invalid } = await parseBody(request, revokeInvitationSchema);
+    if (invalid) return invalid;
+    const { repo, invitationId } = data;
 
     await revokeInvitation(OWNER, repo, invitationId);
 

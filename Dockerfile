@@ -29,7 +29,8 @@ RUN adduser --system --uid 1001 nextjs
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 
-# Create the data directory for cache.json (runtime-generated, not in repo)
+# Create the data directory for cache.json (runtime-generated, not in repo).
+# Sensitive: it lists private repos and who has access to them.
 RUN mkdir -p ./data && chown nextjs:nodejs ./data
 
 USER nextjs
