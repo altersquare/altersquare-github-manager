@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { readCache, writeCache } from "@/lib/cache";
-import { fetchTeam } from "@/lib/github";
+import { getCache } from "@/lib/cache";
 import { requireGithubUsername, getMemberRepos } from "@/lib/session";
 
 export async function GET() {
@@ -8,13 +7,7 @@ export async function GET() {
   if (denied) return denied;
 
   try {
-    let cached = await readCache();
-
-    // If no cache, fetch live and populate
-    if (!cached) {
-      const { team, repos } = await fetchTeam();
-      cached = await writeCache(team, repos);
-    }
+    const cached = await getCache();
 
     // Build collaborator count per repo
     const collabCounts = new Map<string, number>();

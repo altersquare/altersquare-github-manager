@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { listEnvVariables } from "@/lib/github";
+import { isEnvName, isRepoName } from "@/lib/schemas";
 import { requireMemberRepoAccess } from "@/lib/session";
 
 /**
@@ -11,15 +12,15 @@ export async function GET(request: NextRequest) {
     const repo = request.nextUrl.searchParams.get("repo");
     const env = request.nextUrl.searchParams.get("env");
 
-    if (!repo || typeof repo !== "string") {
+    if (!isRepoName(repo)) {
       return NextResponse.json(
-        { error: "repo query parameter is required" },
+        { error: "A valid repo query parameter is required" },
         { status: 400 }
       );
     }
-    if (!env || typeof env !== "string") {
+    if (!isEnvName(env)) {
       return NextResponse.json(
-        { error: "env query parameter is required" },
+        { error: "A valid env query parameter is required" },
         { status: 400 }
       );
     }

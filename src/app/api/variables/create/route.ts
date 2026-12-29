@@ -1,55 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createRepoVariable } from "@/lib/github";
-import { requireMemberRepoAccess } from "@/lib/session";
+import { parseBody, variableSchema } from "@/lib/schemas";
+import { guardPost, requireMemberRepoAccess } from "@/lib/session";
 
 /**
  * Create a repository variable.
  * Body: { repo: string, name: string, value: string }
  */
 export async function POST(request: NextRequest) {
-  try {
-    const { repo, name, value } = (await request.json()) as {
-      repo: string;
-      name: string;
-      value: string;
-    };
+  const blocked = await guardPost(request);
+  if (blocked) return blocked;
 
-    if (!repo || typeof repo !== "string") {
-      return NextResponse.json(
-        { error: "repo is required" },
-        { status: 400 }
-      );
-    }
+  try {
+    const { data, invalid } = await parseBody(request, variableSchema);
+    if (invalid) return invalid;
+    const { repo, name, value } = data;
 
     const denied = await requireMemberRepoAccess(repo);
     if (denied) return denied;
-
-    if (!name || typeof name !== "string") {
-      return NextResponse.json(
-        { error: "name is required" },
-        { status: 400 }
-      );
-    }
-    if (value === undefined || value === null || typeof value !== "string") {
-      return NextResponse.json(
-        { error: "value is required" },
-        { status: 400 }
-      );
-    }
-
-    // Validate variable name: uppercase alphanumeric + underscores, no GITHUB_ prefix
-    if (!/^[A-Z0-9_]+$/.test(name)) {
-      return NextResponse.json(
-        { error: "Variable name must contain only uppercase letters, digits, and underscores" },
-        { status: 422 }
-      );
-    }
-    if (name.startsWith("GITHUB_")) {
-      return NextResponse.json(
-        { error: "Variable name cannot start with GITHUB_" },
-        { status: 422 }
-      );
-    }
 
     await createRepoVariable(repo, name, value);
 

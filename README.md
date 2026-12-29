@@ -90,10 +90,20 @@ A centralized GitHub organization management dashboard for the **altersquare** G
 - **Defense-in-depth enforcement** — Access controls are enforced at both the middleware level (page route redirects) and the API level (per-route guards). Case-insensitive GitHub username matching ensures compatibility with GitHub's username handling.
 - **Middleware protection** — All page routes require authentication; unauthenticated users are redirected to the sign-in page. Members without a GitHub username are redirected to `/no-access`. API routes handle their own auth via `requireAdmin()`, `requireGithubUsername()`, or `requireMemberRepoAccess()`.
 
+### Security
+
+- **Request validation** — Every POST body is checked against a Zod schema in `src/lib/schemas.ts` before anything reaches GitHub.
+- **CSRF protection** — `src/proxy.ts` sets a `__csrf` cookie on page loads and every POST must echo it in an `X-CSRF-Token` header. Use `postJson()` from `src/lib/api.ts` for new calls; new POST routes must start with `guardPost()`.
+- **Rate limits** — Per user, per minute: 5 syncs, 200 changes, 600 requests in total. Counters are in memory, so they assume a single instance.
+- **Security headers** — CSP, HSTS, frame blocking and others are set in `next.config.mjs`. New external image or script hosts must be added to the CSP there.
+- **Sign-in claims** — Only the exact roles `admin` and `member` are accepted; anything else becomes `member`. Invalid GitHub usernames are dropped.
+- **Session length** — Sessions end 8 hours after sign-in, even if active (`SESSION_SECONDS` in `src/lib/auth.ts`). Authentik group changes apply at the next sign-in, so this is the longest a removed admin keeps access. Sign-outs in Authentik don't end portal sessions.
+- **Access expiry** — Member repo access is re-checked against GitHub when the cache is over an hour old (`CACHE_TTL_MS`).
+
 ### Performance & Caching
 
 - **File-based cache** — Team and repo data is cached to `data/cache.json` on disk to minimize GitHub API calls.
-- **Global sync button** — A sync button in the navbar (accessible on all pages) clears the cache and fetches fresh data from GitHub. A tooltip explains what gets synced. Both the Team and Repos pages auto re-fetch after sync completes.
+- **Global sync button** — A sync button in the navbar (accessible on all pages) fetches fresh data from GitHub and replaces the cache (kept as is if the fetch fails). A tooltip explains what gets synced. Both the Team and Repos pages auto re-fetch after sync completes.
 - **Rate-limit indicator** — The sync tooltip shows the shared token's GitHub API quota and reset time; a warning pill appears in the navbar when under 20% remains (red under 5%).
 - **Last synced timestamp** — The navbar sync button shows relative freshness (e.g. "Synced 5 min ago"); hover for the exact time and what is cached.
 - **In-place cache updates** — Mutations (e.g., removing a collaborator) update the cache directly to avoid full refetches.
@@ -126,6 +136,7 @@ A centralized GitHub organization management dashboard for the **altersquare** G
 | `AUTH_SECRET`           | Yes      | NextAuth session encryption secret                   |
 | `GITHUB_TOKEN`          | Yes      | GitHub personal access token with repo/admin scopes  |
 | `GITHUB_USERNAME`       | No       | GitHub user or org name (defaults to `altersquare`)  |
+| `CACHE_TTL_MS`          | No       | How long cached access is trusted (default 1 hour)   |
 
 ---
 
@@ -146,7 +157,7 @@ npm run build
 npm run test:smoke
 ```
 
-`test:smoke` starts the production build with dummy credentials and a temporary fixture cache (it never touches `data/` or calls GitHub). It checks auth redirects, that every page renders, that members get 403 from admin-only routes, and that input validation runs. The same steps run in GitHub Actions on every pull request and push to `main` (`.github/workflows/ci.yaml`).
+`test:smoke` starts the production build with dummy credentials and a temporary fixture cache (it never touches `data/` or calls GitHub). It checks auth redirects, that every page renders, that members get 403 from admin-only routes, that input validation runs, and that a team sync only returns members the repos and people they share (GitHub is mocked by `scripts/mock-github.mjs`). It also covers sign-in (against `scripts/mock-authentik.mjs`), CSRF, rate limits and security headers. The same steps run in GitHub Actions on every pull request and push to `main` (`.github/workflows/ci.yaml`).
 
 ### Production
 
@@ -202,7 +213,7 @@ The app expects two Authentik groups and a custom scope mapping:
 | -------- | --------- |
 | JSON file cache, no database | Simple local tool — no external dependencies needed |
 | GitHub username stored in Authentik, not fetched at runtime | No extra API calls or env vars; cached in the OIDC token |
-| Cache-based collaborator validation | Avoids GitHub API rate limits; freshness governed by existing refresh mechanism |
+| Cache-based collaborator validation | Avoids GitHub API rate limits; refreshed when over an hour old, or by a manual sync |
 | Case-insensitive username matching | GitHub usernames are case-insensitive |
 | Members without `github_username` blocked entirely | Prevents partial/broken experience; clear admin action required |
 | Default `push` permission for collaborators | Keeps the add-collaborator UX simple |
@@ -244,9 +255,13 @@ src/
 ├── components/                       # Modals, navbar, toast, sync context, skeletons
 ├── lib/
 │   ├── auth.ts                       # NextAuth config (Authentik OIDC)
+│   ├── api.ts                        # Browser helper for POSTs (adds the CSRF header)
 │   ├── cache.ts                      # File-based cache read/write
+│   ├── csrf.ts                       # CSRF cookie and header names
 │   ├── github.ts                     # Octokit helpers (fetchTeam, secrets, variables, environments, etc.)
-│   └── session.ts                    # Session helpers, admin guard & repo access validation
+│   ├── rate-limit.ts                 # In-memory per-user rate limits
+│   ├── schemas.ts                    # Zod schemas for request validation
+│   └── session.ts                    # Session helpers, POST guard, admin guard & repo access validation
 ├── proxy.ts                          # Auth middleware for page routes
 └── types/
     └── next-auth.d.ts                # Extended NextAuth type definitions
@@ -266,7 +281,7 @@ data/
 | `/api/team/add`                                    | POST   | Admin   | Add collaborator to a repo                   |
 | `/api/team/remove`                                 | POST   | Admin   | Remove collaborator from all their repos     |
 | `/api/team/remove-one`                             | POST   | Admin   | Remove collaborator from a single repo       |
-| `/api/repos`                                       | GET    | Member+ | List all repositories                        |
+| `/api/repos`                                       | GET    | Member+ | List repositories (filtered for members)     |
 | `/api/repos/details`                               | GET    | Member+ | Repos with collaborator counts (filtered)    |
 | `/api/repos/invitations`                           | GET    | Member+ | Pending invitations for a repo               |
 | `/api/repos/invitations/revoke`                    | POST   | Admin   | Revoke a pending invitation                  |

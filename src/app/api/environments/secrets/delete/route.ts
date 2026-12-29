@@ -1,40 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { deleteEnvSecret } from "@/lib/github";
-import { requireAdmin } from "@/lib/session";
+import { parseBody, envEntryRefSchema } from "@/lib/schemas";
+import { guardPost, requireAdmin } from "@/lib/session";
 
 /**
  * Delete an environment secret.
  * Body: { repo: string, env: string, name: string }
  */
 export async function POST(request: NextRequest) {
+  const blocked = await guardPost(request);
+  if (blocked) return blocked;
+
   const denied = await requireAdmin();
   if (denied) return denied;
 
   try {
-    const { repo, env, name } = (await request.json()) as {
-      repo: string;
-      env: string;
-      name: string;
-    };
-
-    if (!repo || typeof repo !== "string") {
-      return NextResponse.json(
-        { error: "repo is required" },
-        { status: 400 }
-      );
-    }
-    if (!env || typeof env !== "string") {
-      return NextResponse.json(
-        { error: "env is required" },
-        { status: 400 }
-      );
-    }
-    if (!name || typeof name !== "string") {
-      return NextResponse.json(
-        { error: "name is required" },
-        { status: 400 }
-      );
-    }
+    const { data, invalid } = await parseBody(request, envEntryRefSchema);
+    if (invalid) return invalid;
+    const { repo, env, name } = data;
 
     await deleteEnvSecret(repo, env, name);
 

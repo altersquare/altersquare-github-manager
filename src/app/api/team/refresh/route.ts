@@ -1,28 +1,26 @@
-import { NextResponse } from "next/server";
-import { fetchTeam } from "@/lib/github";
-import { clearCache, writeCache } from "@/lib/cache";
-import { requireGithubUsername } from "@/lib/session";
+import { NextRequest, NextResponse } from "next/server";
+import { refreshCache } from "@/lib/cache";
+import { guardPost, requireGithubUsername, filterTeamForSession } from "@/lib/session";
 
-export async function POST() {
+export async function POST(request: NextRequest) {
+  const blocked = await guardPost(request, "sync");
+  if (blocked) return blocked;
+
   const denied = await requireGithubUsername();
   if (denied) return denied;
 
   try {
-    // Clear existing cache
-    await clearCache();
+    const { team, repos, cachedAt } = await refreshCache();
 
-    // Fetch fresh data from GitHub
-    const { team, repos } = await fetchTeam();
-
-    // Write new cache
-    const cacheData = await writeCache(team, repos);
+    // The cache holds everything; members only get back what they may see
+    const visible = await filterTeamForSession(team, repos.map((r) => r.name));
 
     return NextResponse.json({
-      team,
-      totalMembers: team.length,
-      totalRepos: repos.length,
-      repos: repos.map((r) => r.name),
-      cachedAt: cacheData.cachedAt,
+      team: visible.team,
+      totalMembers: visible.team.length,
+      totalRepos: visible.repos.length,
+      repos: visible.repos,
+      cachedAt,
     });
   } catch (error: unknown) {
     console.error("Failed to refresh team:", error);
@@ -36,7 +34,7 @@ export async function POST() {
       }
       if (status === 401) {
         return NextResponse.json(
-          { error: "Invalid or expired GitHub token. Check your GITHUB_TOKEN in .env" },
+          { error: "GitHub rejected the server's credentials. Ask an admin to check the token." },
           { status: 401, headers }
         );
       }

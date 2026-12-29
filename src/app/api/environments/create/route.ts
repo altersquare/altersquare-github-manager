@@ -1,41 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createEnvironment } from "@/lib/github";
-import { requireMemberRepoAccess } from "@/lib/session";
+import { parseBody, environmentSchema } from "@/lib/schemas";
+import { guardPost, requireMemberRepoAccess } from "@/lib/session";
 
 /**
  * Create an environment for a repository.
  * Body: { repo: string, name: string }
  */
 export async function POST(request: NextRequest) {
-  try {
-    const { repo, name } = (await request.json()) as {
-      repo: string;
-      name: string;
-    };
+  const blocked = await guardPost(request);
+  if (blocked) return blocked;
 
-    if (!repo || typeof repo !== "string") {
-      return NextResponse.json(
-        { error: "repo is required" },
-        { status: 400 }
-      );
-    }
+  try {
+    const { data, invalid } = await parseBody(request, environmentSchema);
+    if (invalid) return invalid;
+    const { repo, name } = data;
 
     const denied = await requireMemberRepoAccess(repo);
     if (denied) return denied;
-
-    if (!name || typeof name !== "string") {
-      return NextResponse.json(
-        { error: "Environment name is required" },
-        { status: 400 }
-      );
-    }
-
-    if (name.length > 255) {
-      return NextResponse.json(
-        { error: "Environment name must be 255 characters or fewer" },
-        { status: 422 }
-      );
-    }
 
     await createEnvironment(repo, name);
 

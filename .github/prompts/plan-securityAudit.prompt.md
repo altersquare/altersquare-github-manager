@@ -1,5 +1,18 @@
 # Security Audit — AlterSquare Manager
 
+## Status (2026-12-29)
+
+Milestones 1–4 were marked done, but their code was never committed. Milestones 1–9 are now implemented, with these differences:
+
+- **Validation**: `repo` is a bare name, not `owner/repo`. Values are capped at 48 KB, GitHub's limit. Errors return one readable message.
+- **CSRF**: also refuses requests the browser marks as cross-site.
+- **Rate limits**: per user, not per IP, because the app is behind a proxy. Changes allow 200/min, because bulk invites send one request per repo.
+- **Headers**: `unsafe-eval` is development only. HSTS leaves out `includeSubDomains` and `preload`, which would affect other subdomains.
+- **Cache**: no lock file; writes are atomic and concurrent syncs share one fetch. An expired cache is refreshed in full.
+- **Avatars**: restricted by the CSP `img-src` list instead of in each component.
+
+The checks are automated in `scripts/smoke-test.mjs`; the console snippets below are out of date.
+
 ## Context
 
 - **App**: Next.js service managing GitHub repos, secrets, variables, environments, and team members

@@ -10,6 +10,7 @@ import {
 } from "react";
 import { useSession } from "next-auth/react";
 import { useToast } from "@/components/Toast";
+import { postJson } from "@/lib/api";
 
 interface SyncContextType {
   cachedAt: string | null;
@@ -61,28 +62,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      const res = await fetch("/api/team/refresh", { method: "POST" });
-      if (!res.ok) {
-        const err = await res.json();
-        const msg = err.error || "Failed to refresh";
-        if (res.status === 401) {
-          showToast(
-            "Your GitHub token is invalid or expired. Check your .env file and restart the server.",
-            "error"
-          );
-          return;
-        }
-        if (res.status === 403 || res.status === 429) {
-          const retryAfter = res.headers.get("retry-after");
-          showToast(
-            `GitHub API rate limit exceeded.${retryAfter ? ` Try again in ${retryAfter} seconds.` : " Please wait a few minutes and try again."}`,
-            "error"
-          );
-          return;
-        }
-        throw new Error(msg);
-      }
-      const json = await res.json();
+      const json = await postJson("/api/team/refresh", {}, "Failed to refresh");
       setCachedAt(json.cachedAt ?? new Date().toISOString());
       showToast("Data refreshed from GitHub", "success");
 

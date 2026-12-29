@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { fetchAllPendingInvitations, fetchTeam } from "@/lib/github";
-import { readCache, writeCache } from "@/lib/cache";
+import { fetchAllPendingInvitations } from "@/lib/github";
+import { getCache } from "@/lib/cache";
 import { requireAdmin } from "@/lib/session";
 
 /**
@@ -12,11 +12,7 @@ export async function GET() {
   if (denied) return denied;
 
   try {
-    let cached = await readCache();
-    if (!cached) {
-      const { team, repos } = await fetchTeam();
-      cached = await writeCache(team, repos);
-    }
+    const cached = await getCache();
 
     const invitations = await fetchAllPendingInvitations(cached.repos.map((r) => r.name));
     invitations.sort((a, b) => a.createdAt.localeCompare(b.createdAt));

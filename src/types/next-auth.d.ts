@@ -17,6 +17,8 @@ import "next-auth/jwt";
 declare module "next-auth/jwt" {
   interface JWT {
     role?: string;
+    /** Unix time (seconds) of the Authentik sign-in. */
+    signedInAt?: number;
     githubUsername?: string | null;
   }
 }

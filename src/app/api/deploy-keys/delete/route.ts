@@ -1,24 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { deleteDeployKey } from "@/lib/github";
-import { requireAdmin } from "@/lib/session";
+import { parseBody, deleteDeployKeySchema } from "@/lib/schemas";
+import { guardPost, requireAdmin } from "@/lib/session";
 
 /**
  * Delete a deploy key (admin only).
  * Body: { repo: string, keyId: number }
  */
 export async function POST(request: NextRequest) {
+  const blocked = await guardPost(request);
+  if (blocked) return blocked;
+
   const denied = await requireAdmin();
   if (denied) return denied;
 
   try {
-    const { repo, keyId } = (await request.json()) as { repo: string; keyId: number };
-
-    if (!repo || typeof repo !== "string") {
-      return NextResponse.json({ error: "repo is required" }, { status: 400 });
-    }
-    if (!keyId || typeof keyId !== "number") {
-      return NextResponse.json({ error: "keyId is required and must be a number" }, { status: 400 });
-    }
+    const { data, invalid } = await parseBody(request, deleteDeployKeySchema);
+    if (invalid) return invalid;
+    const { repo, keyId } = data;
 
     await deleteDeployKey(repo, keyId);
     return NextResponse.json({ success: true });
