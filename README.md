@@ -1,4 +1,4 @@
-# AlterSquare Manager
+# AlterSquare GitHub Manager
 
 A centralized GitHub organization management dashboard for the **altersquare** GitHub account. Manage collaborators, repository secrets, repository variables, environments, environment secrets, environment variables, and invitations across all repositories from a single web interface.
 
@@ -169,7 +169,7 @@ npm start
 ### Docker
 
 ```bash
-docker build -t altersquare-manager .
+docker build -t altersquare-github-manager .
 
 docker run -p 3000:3000 \
   -e AUTH_AUTHENTIK_ISSUER=https://auth.example.com/application/o/app \
@@ -177,7 +177,7 @@ docker run -p 3000:3000 \
   -e AUTH_AUTHENTIK_SECRET=your-client-secret \
   -e AUTH_SECRET=your-nextauth-secret \
   -e GITHUB_TOKEN=ghp_xxxxxxxxxxxx \
-  altersquare-manager
+  altersquare-github-manager
 ```
 
 The Docker image uses a multi-stage build (Node 22 Alpine), runs as a non-root user, and exposes port **3000**.
